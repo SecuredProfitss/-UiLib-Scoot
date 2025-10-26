@@ -1,0 +1,487 @@
+-- SuperUiLibrary.lua
+-- Minimal UI Library compatible with your ui scripts.
+-- Drop-in: local Library = require(path.to.SuperUiLibrary)
+
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local function safeParent()
+    local parent = CoreGui:FindFirstChild("SuperUiRoot")
+    if not parent then
+        parent = Instance.new("ScreenGui")
+        parent.Name = "SuperUiRoot"
+        parent.ResetOnSpawn = false
+        parent.IgnoreGuiInset = true
+        parent.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        parent.Parent = CoreGui
+    end
+    return parent
+end
+
+local function newScrolling(name, parent)
+    local f = Instance.new("Frame")
+    f.Name = name
+    f.Size = UDim2.new(1, -10, 1, -10)
+    f.Position = UDim2.new(0, 5, 0, 5)
+    f.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    f.BorderSizePixel = 0
+    f.Parent = parent
+
+    local ui = Instance.new("UIListLayout")
+    ui.Name = "Layout"
+    ui.Padding = UDim.new(0, 6)
+    ui.FillDirection = Enum.FillDirection.Vertical
+    ui.SortOrder = Enum.SortOrder.LayoutOrder
+    ui.Parent = f
+
+    return f
+end
+
+local function newSectionFrame(name, parent)
+    local s = Instance.new("Frame")
+    s.Name = name
+    s.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+    s.BorderSizePixel = 0
+    s.Size = UDim2.new(1, 0, 0, 36)
+    s.AutomaticSize = Enum.AutomaticSize.Y
+    s.Parent = parent
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 6)
+    layout.FillDirection = Enum.FillDirection.Vertical
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = s
+
+    local header = Instance.new("TextLabel")
+    header.Name = "Header"
+    header.Size = UDim2.new(1, -12, 0, 20)
+    header.Position = UDim2.new(0, 6, 0, 6)
+    header.BackgroundTransparency = 1
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.Text = name
+    header.Font = Enum.Font.GothamBold
+    header.TextSize = 14
+    header.TextColor3 = Color3.fromRGB(235, 235, 235)
+    header.Parent = s
+
+    return s
+end
+
+local function newRow(parent, text)
+    local r = Instance.new("Frame")
+    r.Name = "Row"
+    r.Size = UDim2.new(1, -12, 0, 24)
+    r.Position = UDim2.new(0, 6, 0, 0)
+    r.BackgroundColor3 = Color3.fromRGB(36, 36, 36)
+    r.BorderSizePixel = 0
+    r.Parent = parent
+
+    local l = Instance.new("TextLabel")
+    l.Name = "Label"
+    l.AnchorPoint = Vector2.new(0, 0.5)
+    l.Position = UDim2.new(0, 8, 0.5, 0)
+    l.Size = UDim2.new(1, -16, 1, 0)
+    l.BackgroundTransparency = 1
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 12
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextColor3 = Color3.fromRGB(220, 220, 220)
+    l.Text = text or ""
+    l.Parent = r
+
+    return r, l
+end
+
+local Library = {
+    Flags = {},
+    SetFlags = {},
+    Theme = {
+        Accent = Color3.fromRGB(41, 143, 255),
+        Text = Color3.fromRGB(230, 230, 230),
+        Background = Color3.fromRGB(20, 20, 20),
+        Section = Color3.fromRGB(28, 28, 28),
+        Row = Color3.fromRGB(36, 36, 36),
+    },
+    FadeSpeed = 0.15,
+    Tween = { Time = 0.15, Style = Enum.EasingStyle.Linear, Direction = Enum.EasingDirection.Out },
+    MenuKeybind = Enum.KeyCode.RightControl,
+    Folders = { Configs = "SuperUiConfigs" },
+    Holder = { Instance = nil },
+}
+
+-- Root holder used by runtime visuals (FoV, etc.)
+do
+    local root = safeParent()
+    local canvas = Instance.new("Frame")
+    canvas.Name = "Canvas"
+    canvas.BackgroundTransparency = 1
+    canvas.Size = UDim2.new(1, 0, 1, 0)
+    canvas.Parent = root
+    Library.Holder.Instance = canvas
+end
+
+function Library:Connect(signal, fn)
+    return signal:Connect(fn)
+end
+
+function Library:Notification(title, text, time)
+    time = time or 4
+    StarterGui:SetCore("SendNotification", {
+        Title = tostring(title or "Info"),
+        Text = tostring(text or ""),
+        Duration = time
+    })
+end
+
+function Library:ChangeTheme(key, value)
+    self.Theme[key] = value
+end
+
+-- Simple Watermark
+function Library:Watermark(text)
+    local root = safeParent()
+    local wm = Instance.new("TextLabel")
+    wm.Name = "Watermark"
+    wm.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    wm.TextColor3 = Color3.fromRGB(235, 235, 235)
+    wm.Font = Enum.Font.GothamSemibold
+    wm.TextSize = 12
+    wm.Text = text or "Watermark"
+    wm.AutomaticSize = Enum.AutomaticSize.XY
+    wm.ZIndex = 100
+    wm.Position = UDim2.new(0, 12, 0, 8)
+    wm.Parent = root
+
+    return {
+        SetVisibility = function(_, v) wm.Visible = v end
+    }
+end
+
+-- Simple Keybind list
+function Library:KeybindList()
+    local root = safeParent()
+    local panel = Instance.new("Frame")
+    panel.Name = "KeybindList"
+    panel.Size = UDim2.new(0, 200, 0, 24)
+    panel.Position = UDim2.new(1, -212, 0, 8)
+    panel.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    panel.Parent = root
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Size = UDim2.new(1, -8, 1, 0)
+    label.Position = UDim2.new(0, 8, 0, 0)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextColor3 = Color3.fromRGB(225, 225, 225)
+    label.Text = "Keybinds"
+    label.Parent = panel
+
+    return {
+        SetVisibility = function(_, v) panel.Visible = v end
+    }
+end
+
+-- Window/Page/SubPage/Section core
+function Library:Window(opts)
+    local root = safeParent()
+    local win = Instance.new("Frame")
+    win.Name = "Window"
+    win.Size = UDim2.new(0, 640, 0, 420)
+    win.Position = UDim2.new(0.5, -320, 0.5, -210)
+    win.BackgroundColor3 = self.Theme.Background
+    win.Parent = root
+
+    local tabRow = Instance.new("Frame")
+    tabRow.Name = "TabRow"
+    tabRow.Size = UDim2.new(1, 0, 0, 32)
+    tabRow.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    tabRow.Parent = win
+
+    local tabLayout = Instance.new("UIListLayout")
+    tabLayout.FillDirection = Enum.FillDirection.Horizontal
+    tabLayout.Padding = UDim.new(0, 6)
+    tabLayout.Parent = tabRow
+
+    local body = Instance.new("Frame")
+    body.Name = "Body"
+    body.Size = UDim2.new(1, -12, 1, -44)
+    body.Position = UDim2.new(0, 6, 0, 38)
+    body.BackgroundTransparency = 1
+    body.Parent = win
+
+    local pagesFolder = Instance.new("Folder")
+    pagesFolder.Name = "Pages"
+    pagesFolder.Parent = body
+
+    local currentPage
+
+    local function showPage(p)
+        for _, ch in pagesFolder:GetChildren() do
+            ch.Visible = (ch == p)
+        end
+        currentPage = p
+    end
+
+    local windowObj = {}
+    function windowObj:Page(pOpts)
+        local pageButton = Instance.new("TextButton")
+        pageButton.Name = "Tab_" .. (pOpts.Name or "Page")
+        pageButton.Size = UDim2.new(0, 120, 1, 0)
+        pageButton.Text = pOpts.Name or "Page"
+        pageButton.Font = Enum.Font.Gotham
+        pageButton.TextSize = 12
+        pageButton.TextColor3 = Color3.fromRGB(220, 220, 220)
+        pageButton.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+        pageButton.Parent = tabRow
+
+        local page = Instance.new("Frame")
+        page.Name = pOpts.Name or "Page"
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.Visible = false
+        page.BackgroundTransparency = 1
+        page.Parent = pagesFolder
+
+        local content = newScrolling("Content", page)
+
+        pageButton.MouseButton1Click:Connect(function()
+            showPage(page)
+        end)
+
+        -- SubPages are represented by sections groupings
+        local pageObj = {}
+        function pageObj:SubPage(spOpts)
+            -- We’ll emulate a column layout by just making a vertical group titled SubPage
+            local sf = newSectionFrame(spOpts.Name or "SubPage", content)
+            local subObj = {}
+            function subObj:Section(sOpts)
+                return (function()
+                    local sectionFrame = newSectionFrame(sOpts.Name or "Section", sf)
+
+                    local sectionObj = {}
+                    -- Controls
+                    function sectionObj:Label(text)
+                        local row = newRow(sectionFrame, tostring(text or "Label"))
+                        local lblObj = {}
+                        function lblObj:Keybind(kOpts)
+                            -- store mode/key minimally
+                            Library.Flags[kOpts.Flag or ""] = {
+                                Key = kOpts.Default or Enum.KeyCode.E,
+                                Mode = kOpts.Mode or "Toggle",
+                                Toggled = false
+                            }
+                            return lblObj
+                        end
+                        return lblObj
+                    end
+
+                    function sectionObj:Toggle(tOpts)
+                        local flag = tOpts.Flag
+                        Library.Flags[flag] = (tOpts.Default == true)
+                        local row, lbl = newRow(sectionFrame, tOpts.Name or "Toggle")
+                        local btn = Instance.new("TextButton")
+                        btn.Size = UDim2.new(0, 60, 0, 20)
+                        btn.Position = UDim2.new(1, -68, 0.5, -10)
+                        btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+                        btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+                        btn.TextSize = 12
+                        btn.Font = Enum.Font.Gotham
+                        btn.Text = Library.Flags[flag] and "On" or "Off"
+                        btn.Parent = row
+
+                        local function apply(v)
+                            Library.Flags[flag] = v
+                            btn.Text = v and "On" or "Off"
+                            if typeof(tOpts.Callback) == "function" then
+                                pcall(tOpts.Callback, v)
+                            end
+                            if Library.SetFlags[flag] then
+                                pcall(Library.SetFlags[flag], v)
+                            end
+                        end
+
+                        btn.MouseButton1Click:Connect(function()
+                            apply(not Library.Flags[flag])
+                        end)
+
+                        local toggleObj = {}
+                        function toggleObj:Keybind(kOpts)
+                            Library.Flags[kOpts.Flag or ""] = {
+                                Key = kOpts.Default or Enum.KeyCode.E,
+                                Mode = kOpts.Mode or "Toggle",
+                                Toggled = false
+                            }
+                            return toggleObj
+                        end
+                        function toggleObj:Colorpicker(cOpts)
+                            -- Just store value; no UI color picker in this minimal lib
+                            Library.Flags[cOpts.Flag] = cOpts.Default
+                            return toggleObj
+                        end
+                        return toggleObj
+                    end
+
+                    function sectionObj:Slider(sOpts)
+                        local flag = sOpts.Flag
+                        local default = sOpts.Default or sOpts.Min or 0
+                        Library.Flags[flag] = default
+                        local row, lbl = newRow(sectionFrame, (sOpts.Name or "Slider") .. " ("..tostring(default)..(sOpts.Suffix or "")..")")
+                        -- No real slider UI; click left/right to change for simplicity
+                        row.InputBegan:Connect(function(input)
+                            if input.UserInputType.Name:find("Mouse") then
+                                local new = math.clamp(Library.Flags[flag] + 1, sOpts.Min or 0, sOpts.Max or 100)
+                                Library.Flags[flag] = tonumber(string.format("%."..tostring((sOpts.Decimals or 1)).."f", new))
+                                lbl.Text = (sOpts.Name or "Slider") .. " ("..tostring(Library.Flags[flag])..(sOpts.Suffix or "")..")"
+                                if typeof(sOpts.Callback) == "function" then
+                                    pcall(sOpts.Callback, Library.Flags[flag])
+                                end
+                            end
+                        end)
+                        return {}
+                    end
+
+                    function sectionObj:Dropdown(dOpts)
+                        local flag = dOpts.Flag
+                        Library.Flags[flag] = dOpts.Default or (dOpts.Items and dOpts.Items[1]) or nil
+                        local row, lbl = newRow(sectionFrame, (dOpts.Name or "Dropdown")..": "..tostring(Library.Flags[flag]))
+                        row.InputBegan:Connect(function(input)
+                            if input.UserInputType.Name:find("Mouse") and dOpts.Items and #dOpts.Items > 0 then
+                                -- rotate selection
+                                local idx = table.find(dOpts.Items, Library.Flags[flag]) or 0
+                                idx = idx + 1
+                                if idx > #dOpts.Items then idx = 1 end
+                                Library.Flags[flag] = dOpts.Items[idx]
+                                lbl.Text = (dOpts.Name or "Dropdown")..": "..tostring(Library.Flags[flag])
+                                if typeof(dOpts.Callback) == "function" then
+                                    pcall(dOpts.Callback, Library.Flags[flag])
+                                end
+                            end
+                        end)
+                        return {}
+                    end
+
+                    function sectionObj:Button()
+                        local btnRow = newRow(sectionFrame, "Buttons")
+                        local container = Instance.new("Frame")
+                        container.Size = UDim2.new(1, -16, 0, 24)
+                        container.Position = UDim2.new(0, 8, 0, 0)
+                        container.BackgroundTransparency = 1
+                        container.Parent = btnRow
+
+                        local layout = Instance.new("UIListLayout")
+                        layout.FillDirection = Enum.FillDirection.Horizontal
+                        layout.Padding = UDim.new(0, 6)
+                        layout.Parent = container
+
+                        local btns = {}
+                        function btns:Add(name, fn)
+                            local b = Instance.new("TextButton")
+                            b.Size = UDim2.new(0, 80, 1, 0)
+                            b.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+                            b.TextColor3 = Color3.fromRGB(230, 230, 230)
+                            b.TextSize = 12
+                            b.Font = Enum.Font.Gotham
+                            b.Text = name
+                            b.Parent = container
+                            b.MouseButton1Click:Connect(function()
+                                if typeof(fn) == "function" then
+                                    pcall(fn)
+                                end
+                            end)
+                        end
+                        return btns
+                    end
+
+                    function sectionObj:Searchbox(sbOpts)
+                        local flag = sbOpts.Flag
+                        Library.Flags[flag] = sbOpts.Default or (sbOpts.Items and sbOpts.Items[1]) or ""
+                        local row, lbl = newRow(sectionFrame, (sbOpts.Name or "Searchbox")..": "..tostring(Library.Flags[flag]))
+                        row.InputBegan:Connect(function(input)
+                            if input.UserInputType.Name:find("Mouse") and sbOpts.Items and #sbOpts.Items > 0 then
+                                -- rotate options
+                                local idx = table.find(sbOpts.Items, Library.Flags[flag]) or 0
+                                idx = idx + 1
+                                if idx > #sbOpts.Items then idx = 1 end
+                                Library.Flags[flag] = sbOpts.Items[idx]
+                                lbl.Text = (sbOpts.Name or "Searchbox")..": "..tostring(Library.Flags[flag])
+                                if typeof(sbOpts.Callback) == "function" then
+                                    pcall(sbOpts.Callback, Library.Flags[flag])
+                                end
+                            end
+                        end)
+                        return {}
+                    end
+
+                    return sectionObj
+                end)()
+            end
+            return subObj
+        end
+
+        function pageObj:Section(sOpts)
+            return self:SubPage({Name = "Default"}):Section(sOpts)
+        end
+
+        -- auto-select first page
+        if not currentPage then
+            showPage(page)
+        end
+
+        return pageObj
+    end
+
+    return windowObj
+end
+
+-- Settings page helper to match your code
+function Library:CreateSettingsPage(Window, Watermark, KeybindList)
+    local SettingsPage = Window:Page({Name = "Settings", SubPages = true})
+    local Theming = SettingsPage:SubPage({Name = "Theming", Columns = 2})
+    local ThemesSection = Theming:Section({Name = "Themes", Side = 1})
+    for Index, Value in self.Theme do
+        ThemesSection:Label(Index):Colorpicker({
+            Name = Index, Flag = Index.."Theme", Default = Value,
+            Callback = function(v) self.Theme[Index] = v; self:ChangeTheme(Index, v) end
+        })
+    end
+    local SettingsSub = SettingsPage:SubPage({Name = "Settings", Columns = 2})
+    local SettingsSection = SettingsSub:Section({Name = "Settings", Side = 1})
+
+    SettingsSection:Toggle({
+        Name = "Watermark", Flag = "Watermark", Default = true,
+        Callback = function(v) if Watermark then Watermark:SetVisibility(v) end end
+    })
+    SettingsSection:Toggle({
+        Name = "Keybind list", Flag = "Keybind list", Default = true,
+        Callback = function(v) if KeybindList then KeybindList:SetVisibility(v) end end
+    })
+
+    SettingsSection:Slider({
+        Name = "Fade time", Flag = "FadeTime", Min = 0, Max = 1, Decimals = 0.01, Default = self.FadeSpeed,
+        Callback = function(v) self.FadeSpeed = v end
+    })
+    SettingsSection:Slider({
+        Name = "Tween time", Flag = "TweenTime", Min = 0, Max = 1, Decimals = 0.01, Default = self.Tween.Time,
+        Callback = function(v) self.Tween.Time = v end
+    })
+
+    SettingsSection:Label("UI Keybind"):Keybind({
+        Name = "Menu keybind", Flag = "UIKeybind",
+        Default = self.MenuKeybind, Mode = "Toggle",
+        Callback = function() self.MenuKeybind = (self.Flags["UIKeybind"] and self.Flags["UIKeybind"].Key) or self.MenuKeybind end
+    })
+
+    SettingsSection:Button():Add("Unload", function()
+        local root = CoreGui:FindFirstChild("SuperUiRoot")
+        if root then root:Destroy() end
+    end)
+
+    return SettingsPage
+end
+
+return Library
